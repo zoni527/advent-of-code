@@ -1,4 +1,4 @@
-#include "libjv.h"
+#include "../lib/libjv.h"
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
