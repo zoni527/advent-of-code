@@ -103,7 +103,7 @@ int main(void)
 	}
 
 	i64IntoString(lit_lights, &num_string);
-	printLine(&num_string);
+	sPrintLine(&num_string);
 	sFreeBuf(&num_string);
 
 	return 0;

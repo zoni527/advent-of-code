@@ -4,38 +4,52 @@
 
 
 static char	*sBuffer(size_t size);
+static void	sTerminate(String *str);
 
 
-ssize_t	print(const String *str)
+ssize_t	svPrint(StringView sv)
 {
-	return write(STDOUT_FILENO, str->buf, str->len);
+	return write(STDOUT_FILENO, sv.buf, sv.len);
 }
 
 
 # define PRINTLINE_LEN_MAX 4096
 
-ssize_t printLine(const String *str)
+ssize_t svPrintLine(StringView sv)
 {
 	char	buf[PRINTLINE_LEN_MAX];
 	size_t	bytes;
 
-	bytes = str->len;
-	if (str->len >= PRINTLINE_LEN_MAX - 1)
+	bytes = sv.len;
+	if (sv.len >= PRINTLINE_LEN_MAX - 1)
 		bytes = PRINTLINE_LEN_MAX - 1;
 
-	memcpy(buf, str->buf, bytes);
+	if (bytes > 0)
+		memcpy(buf, sv.buf, bytes);
 	buf[bytes] = '\n';
 
 	return write(STDOUT_FILENO, buf, bytes + 1);
 }
 
 
+ssize_t	sPrint(const String *str)
+{
+	return svPrint(sView(str));
+}
+
+
+ssize_t sPrintLine(const String *str)
+{
+	return svPrintLine(sView(str));
+}
+
+
+/**
+ * Allocates room for size characters plus the null terminator.
+ */
 static char *sBuffer(size_t size)
 {
-	if (size == 0)
-		size = 1;
-
-	char	*buf = calloc(size, sizeof(*buf));
+	char	*buf = calloc(size + 1, sizeof(*buf));
 
 	if (!buf) {
 		fprintf(stderr, "ERROR: couldn't allocate string buffer\n");
@@ -43,6 +57,20 @@ static char *sBuffer(size_t size)
 	}
 
 	return buf;
+}
+
+
+/**
+ * Restores the invariant buf[len] == '\0' after len has changed.
+ * Strings with cap == 0 don't own their buffer (stackString, or empty),
+ * so they are never written to; an empty one points at a static "".
+ */
+static void sTerminate(String *str)
+{
+	if (str->cap > 0)
+		str->buf[str->len] = '\0';
+	else if (str->len == 0)
+		str->buf = "";
 }
 
 
@@ -54,6 +82,8 @@ String *sEmpty(void)
 		fprintf(stderr, "ERROR: couldn't allocate string buffer\n");
 		return NULL;
 	}
+
+	sTerminate(empty_string);
 
 	return empty_string;
 }
@@ -70,6 +100,7 @@ String *sCopyTo(const String *src, String *dest)
 
 	memcpy(dest->buf, src->buf, src->len);
 	dest->len = src->len;
+	sTerminate(dest);
 
 	return dest;
 }
@@ -112,6 +143,7 @@ String *sCopyCStringTo(const char *src, String *dest)
 
 	if (len == 0) {
 		dest->len = 0;
+		sTerminate(dest);
 		return dest;
 	}
 
@@ -121,6 +153,7 @@ String *sCopyCStringTo(const char *src, String *dest)
 
 	memcpy(dest->buf, src, len);
 	dest->len = len;
+	sTerminate(dest);
 
 	return dest;
 }
@@ -158,14 +191,19 @@ String *sAppend(String *s1, const String *s2)
 
 	size_t	combined_len = s1->len + s2->len;
 
-	size_t	growth_cap = s1->cap * 2;
-	size_t	final_cap = (growth_cap > combined_len) ? growth_cap : combined_len;
+	if (combined_len > s1->cap) {
+		size_t new_cap = s1->cap * 2;
 
-	if (!sReserve(s1, final_cap))
-		return NULL;
+		if (new_cap < combined_len)
+			new_cap = combined_len;
+
+		if (!sReserve(s1, new_cap))
+			return NULL;
+	}
 
 	memcpy(s1->buf + s1->len, s2->buf, s2->len);
 	s1->len = combined_len;
+	sTerminate(s1);
 
 	return s1;
 }
@@ -186,7 +224,8 @@ String	*sReserve(String *str, size_t cap)
 
 	if (str->buf) {
 		memcpy(buf, str->buf, str->len);
-		free(str->buf);
+		if (str->cap > 0)
+			free(str->buf);
 	}
 
 	str->buf = buf;
@@ -196,11 +235,6 @@ String	*sReserve(String *str, size_t cap)
 }
 
 
-/**
- * WARNING: If used with string that already has a buffer
- *          will truncate that buffer if size is less than
- *          the buffer's length
- */
 String *sResize(String *str, size_t len)
 {
 	if (!str)
@@ -208,6 +242,7 @@ String *sResize(String *str, size_t len)
 
 	if (len <= str->cap) {
 		str->len = len;
+		sTerminate(str);
 		return str;
 	}
 
@@ -220,12 +255,14 @@ String *sResize(String *str, size_t len)
 
 	if (str->buf) {
 		memcpy(buf, str->buf, bytes);
-		free(str->buf);
+		if (str->cap > 0)
+			free(str->buf);
 	}
 
 	str->buf = buf;
 	str->cap = len;
 	str->len = len;
+	sTerminate(str);
 
 	return str;
 }
@@ -236,8 +273,12 @@ void sFreeBuf(String *str)
 	if (!str)
 		return;
 
-	free(str->buf);
+	if (str->cap > 0)
+		free(str->buf);
 	str->buf = NULL;
+	str->cap = 0;
+	str->len = 0;
+	sTerminate(str);
 }
 
 
@@ -385,6 +426,7 @@ String *i64IntoString(i64 num, String *str)
 	if (num == 0) {
 		str->buf[0] = '0';
 		str->len = 1;
+		sTerminate(str);
 
 		return str;
 	}
@@ -398,6 +440,7 @@ String *i64IntoString(i64 num, String *str)
 	if (sign == -1)
 		str->buf[0] = '-';
 	str->len = num_len;
+	sTerminate(str);
 
 	return str;
 }

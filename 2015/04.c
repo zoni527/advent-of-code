@@ -10,19 +10,19 @@ String	*md5BitStringFromString(String const *src, String *dest)
 	const size_t	total_bytes = src->len + 1 + 8;
 	const size_t	padded_len = ((total_bytes + 63) / 64) * 64;
 
-	if (dest->cap < padded_len)
-		sReserve(dest, padded_len * 2);
+	if (!sResize(dest, padded_len))
+		return NULL;
 
 	memcpy(dest->buf, src->buf, src->len);
 	dest->buf[src->len] = 0x80;
+	// dest may be reused, so clear leftovers between the marker and length
+	memset(dest->buf + src->len + 1, 0, padded_len - 8 - (src->len + 1));
 
 	u64	bit_len = src->len * 8;
 	u8	*len_ptr = (u8 *)&dest->buf[padded_len - 8];
 
 	for (int i = 0; i < 8; ++i)
 		len_ptr[i] = (bit_len >> (i * 8)) & 0xFF;
-
-	dest->len = dest->cap = padded_len;
 
 	return dest;
 }
@@ -174,7 +174,7 @@ int main(void)
 		if (out_bytes[0] == 0 && out_bytes[1] == 0 && (out_bytes[2] & 0xFF) == 0)
 			break;
 
-		candidate.len = input.len;
+		sResize(&candidate, input.len);
 		++append_number;
 	}
 	sFreeBuf(&candidate);

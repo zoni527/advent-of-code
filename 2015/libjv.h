@@ -23,9 +23,17 @@ typedef int64_t		i64;
 typedef uintptr_t	uPtr;
 
 
+/**
+ * After any libjv function has touched a String, buf is a valid C string:
+ * buf[len] == '\0' and the allocation holds cap + 1 bytes.
+ * cap == 0 means the String doesn't own buf (stackString, or empty "")
+ * and buf is never written to or freed.
+ * A zero-initialised String ({0}) has buf == NULL until first use.
+ * Writing len directly bypasses the terminator, use sResize instead.
+ */
 typedef struct {
 	size_t	len;	// unsigned long, so also 32 or 64, most likely 64
-	size_t	cap;	// 0 if on stack/immutable?
+	size_t	cap;	// usable characters, excluding the terminator
 	char	*buf;	// pointer size is 32 or 64 bits
 } String;
 
@@ -35,8 +43,10 @@ typedef struct {
 } StringView;
 
 
-ssize_t	print(const String *str);
-ssize_t	printLine(const String *str);
+ssize_t	sPrint(const String *str);
+ssize_t	sPrintLine(const String *str);
+ssize_t	svPrint(StringView sv);
+ssize_t	svPrintLine(StringView sv);
 
 String	*sEmpty(void);
 String	*sCopy(const String *str);

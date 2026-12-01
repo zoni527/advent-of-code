@@ -104,7 +104,7 @@ int main(void)
 	}
 
 	i64IntoString(total_brightness, &num_string);
-	printLine(&num_string);
+	sPrintLine(&num_string);
 	sFreeBuf(&num_string);
 
 	return 0;
